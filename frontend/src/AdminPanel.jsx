@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import Icon from './Icon.jsx'
 import { TypeBadge } from './JobBadges.jsx'
-import { salaryLabel, workTimeLabel } from './jobUtils.js'
+import { formatDay, salaryLabel, workTimeLabel } from './jobUtils.js'
 
 // FR-12: Quản trị viên duyệt tin tuyển dụng trước khi sinh viên nhìn thấy.
 const TABS = [
@@ -163,9 +163,13 @@ export default function AdminPanel({ session }) {
                   <div><dt>Địa điểm</dt><dd>{job.location}</dd></div>
                   <div><dt>Thù lao</dt><dd>{salaryLabel(job)}</dd></div>
                   <div><dt>Khung giờ</dt><dd>{workTimeLabel(job)}</dd></div>
+                  <div><dt>Số lượng</dt><dd>{job.vacancies ? `${job.vacancies} người` : 'Không ghi'}</dd></div>
+                  <div><dt>Hạn nộp</dt><dd>{job.applicationDeadline ? formatDay(job.applicationDeadline) : 'Không ghi'}</dd></div>
                   <div className="wide"><dt>Ngày làm</dt><dd>{job.workSchedule}</dd></div>
                 </dl>
                 <p className="admin-description">{job.description}</p>
+                {job.requirements && <p className="admin-description"><strong>Yêu cầu:</strong> {job.requirements}</p>}
+                {job.benefits && <p className="admin-description"><strong>Quyền lợi:</strong> {job.benefits}</p>}
                 {job.moderationStatus === 'REJECTED' && job.moderationNote && <p className="mod-note rejected"><strong>Lý do từ chối:</strong> {job.moderationNote}</p>}
                 {job.moderationStatus !== 'PENDING' && job.reviewedAt && <p className="admin-reviewed">Xử lý lúc {formatDate(job.reviewedAt)}</p>}
                 {job.moderationStatus === 'PENDING' && (rejecting === job.id ? (

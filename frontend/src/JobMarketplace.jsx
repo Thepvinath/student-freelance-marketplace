@@ -5,16 +5,30 @@ import AdminPanel from './AdminPanel.jsx'
 import { TypeBadge } from './JobBadges.jsx'
 import Icon from './Icon.jsx'
 import NotificationBell from './NotificationBell.jsx'
-import { RatingBadge } from './Reviews.jsx'
 import { DayBar, TimeRangeField } from './TimeRange.jsx'
+import JobDetailPage, { CompanyLogo, DeadlinePill } from './JobDetail.jsx'
 import {
-  ALL_AREAS, CITIES, EMPLOYMENT_TYPES, PROVINCES, SALARY_UNITS, SHIFTS, areaOf, employmentTypeOf, fitsWindow,
-  hasWorkTime, hhmm, industryLook, periodOf, salaryLabel, splitLocation, toMinutes, workTimeLabel,
+  ALL_AREAS, CITIES, EMPLOYMENT_TYPES, PROVINCES, SALARY_UNITS, SHIFTS, SORTS, areaOf, employerNameOf, employmentTypeOf,
+  fitsWindow, hasOldDistrict, hasWorkTime, hhmm, industryLook, isoToday, normalizeAddress, periodOf, postedAgo,
+  salaryLabel, sortJobs, splitLocation, toMinutes, workTimeLabel,
 } from './jobUtils.js'
+
+// Sprint 6: số tin mỗi trang
+const PAGE_SIZE = 10
+
+// Sprint 6: trang chi tiết có đường dẫn riêng /viec-lam/123 để chia sẻ
+function jobIdFromPath() {
+  const match = /^\/viec-lam\/(\d+)\/?$/.exec(window.location.pathname)
+  return match ? Number(match[1]) : null
+}
 
 const EMPTY_JOB = {
   title: '',
   description: '',
+  requirements: '',
+  benefits: '',
+  vacancies: '1',
+  applicationDeadline: '',
   industry: '',
   location: '',
   province: '',
@@ -98,12 +112,13 @@ function IndustryBadge({ industry, size = 'md' }) {
 
 function JobCard({ job, onOpen, onApply, showActions, onEdit, onFill, onComplete, busy, applyLabel }) {
   const isOpen = job.jobStatus === 'OPEN'
+  const company = employerNameOf(job)
   return (
     <article className="job-card">
-      <IndustryBadge industry={job.industry} />
+      <CompanyLogo name={company} />
       <div className="job-main">
         <div className="job-title-row">
-          <h3><button type="button" className="job-title-link" onClick={() => onOpen(job)}>{job.title}</button></h3>
+          <h3><a className="job-title-link" href={`/viec-lam/${job.id}`} onClick={(event) => { event.preventDefault(); onOpen(job) }}>{job.title}</a></h3>
           <TypeBadge job={job} />
           {/* Tin của tôi: tin đã duyệt hiện trạng thái tuyển; tin chưa duyệt / bị từ chối hiện trạng thái duyệt */}
           {showActions && (job.moderationStatus === 'PENDING' || job.moderationStatus === 'REJECTED')
@@ -113,9 +128,11 @@ function JobCard({ job, onOpen, onApply, showActions, onEdit, onFill, onComplete
         </div>
         {showActions && job.moderationStatus === 'PENDING' && <p className="mod-note pending">Tin đang chờ Quản trị viên duyệt, sinh viên chưa nhìn thấy tin này.</p>}
         {showActions && job.moderationStatus === 'REJECTED' && <p className="mod-note rejected"><strong>Lý do từ chối:</strong> {job.moderationNote || 'Không ghi lý do.'} Sửa tin rồi lưu để gửi duyệt lại.</p>}
+        <p className="job-company">{company}</p>
         <p className="job-meta">
           <span className="industry-tag">{job.industry}</span>
           <span><Icon name="pin" size={15} />{job.location}</span>
+          <span><Icon name="calendar" size={15} />Đăng {postedAgo(job.createdAt).toLocaleLowerCase('vi-VN')}</span>
         </p>
         <p className="job-description">{job.description}</p>
         <p className="job-schedule"><Icon name="clock" size={14} />{job.workSchedule}</p>
@@ -138,6 +155,7 @@ function JobCard({ job, onOpen, onApply, showActions, onEdit, onFill, onComplete
         </div>
         <DayBar from={job.startTime} to={job.endTime} period={periodOf(job)} />
         <p className="job-salary">{salaryLabel(job)}</p>
+        <DeadlinePill job={job} />
         {!showActions && (
           <button type="button" className="apply-button" onClick={() => onApply(job)}>{applyLabel}</button>
         )}
@@ -171,6 +189,20 @@ function JobForm({ initial, saving, serverError, onCancel, onSave }) {
       setError('Chọn tỉnh, thành phố nơi làm việc.')
       return
     }
+    // Sprint 6: thống nhất địa chỉ theo đơn vị hành chính mới (không còn quận, huyện)
+    if (hasOldDistrict(values.locationDetail)) {
+      setError('Địa chỉ cụ thể ghi theo phường, xã mới (từ 01/7/2025 không còn quận, huyện). Ví dụ: 12 Lê Lợi, Phường Sài Gòn.')
+      return
+    }
+    const vacancies = Number(values.vacancies)
+    if (!Number.isInteger(vacancies) || vacancies < 1 || vacancies > 999) {
+      setError('Số lượng cần tuyển từ 1 đến 999 người.')
+      return
+    }
+    if (!values.applicationDeadline || values.applicationDeadline < isoToday()) {
+      setError('Chọn hạn nộp hồ sơ từ hôm nay trở đi.')
+      return
+    }
     const salaryMin = Number(values.salaryMin)
     const salaryMax = Number(values.salaryMax)
     if (!Number.isFinite(salaryMin) || !Number.isFinite(salaryMax) || salaryMin < 0 || salaryMin > salaryMax) {
@@ -188,11 +220,16 @@ function JobForm({ initial, saving, serverError, onCancel, onSave }) {
       }
     }
     setError('')
+    const detail = normalizeAddress(values.locationDetail)
     onSave({
       title: values.title.trim(),
       description: values.description.trim(),
+      requirements: values.requirements.trim(),
+      benefits: values.benefits.trim(),
+      vacancies,
+      applicationDeadline: values.applicationDeadline,
       industry: values.industry.trim(),
-      location: values.locationDetail.trim() ? `${values.locationDetail.trim()}, ${values.province}` : values.province,
+      location: detail ? `${detail}, ${values.province}` : values.province,
       employmentType: values.employmentType,
       salaryUnit: values.salaryUnit,
       workSchedule: values.workSchedule.trim(),
@@ -214,7 +251,13 @@ function JobForm({ initial, saving, serverError, onCancel, onSave }) {
         </div>
         <form onSubmit={submit} className="job-edit-form">
           <div className="field"><label htmlFor="job-title">Tên công việc</label><input id="job-title" name="title" value={values.title} onChange={update} maxLength={200} required placeholder="Ví dụ: Phục vụ quán cà phê ca chiều" /></div>
-          <div className="field"><label htmlFor="job-desc">Mô tả công việc</label><textarea id="job-desc" name="description" value={values.description} onChange={update} required rows={4} placeholder="Nhiệm vụ, yêu cầu, quyền lợi..." /></div>
+          <div className="field"><label htmlFor="job-desc">Mô tả công việc</label><textarea id="job-desc" name="description" value={values.description} onChange={update} required rows={4} placeholder={'Đón khách, ghi món và phục vụ đồ uống.\nDọn bàn sau khi khách về.'} /><small>Công việc hằng ngày, mỗi ý một dòng.</small></div>
+          <div className="field"><label htmlFor="job-req">Yêu cầu ứng viên</label><textarea id="job-req" name="requirements" value={values.requirements} onChange={update} rows={3} maxLength={5000} placeholder={'Làm được tối thiểu 4 buổi/tuần.\nChưa có kinh nghiệm sẽ được hướng dẫn.'} /></div>
+          <div className="field"><label htmlFor="job-benefit">Quyền lợi</label><textarea id="job-benefit" name="benefits" value={values.benefits} onChange={update} rows={3} maxLength={5000} placeholder={'Được đào tạo tuần đầu.\nĐồ uống miễn phí trong ca.'} /></div>
+          <div className="form-two-cols">
+            <div className="field"><label htmlFor="job-vacancies">Số lượng cần tuyển</label><input id="job-vacancies" name="vacancies" type="number" min="1" max="999" step="1" value={values.vacancies} onChange={update} required /></div>
+            <div className="field"><label htmlFor="job-deadline">Hạn nộp hồ sơ</label><input id="job-deadline" name="applicationDeadline" type="date" min={isoToday()} value={values.applicationDeadline} onChange={update} required /></div>
+          </div>
           <fieldset className="type-picker">
             <legend>Loại hình công việc <span className="required-mark">*</span></legend>
             {Object.entries(EMPLOYMENT_TYPES).map(([key, item]) => (
@@ -232,7 +275,7 @@ function JobForm({ initial, saving, serverError, onCancel, onSave }) {
                 <AreaOptions counts={new Map()} />
               </select>
             </div>
-            <div className="field"><label htmlFor="job-location">Địa chỉ cụ thể</label><input id="job-location" name="locationDetail" value={values.locationDetail} onChange={update} maxLength={150} placeholder="Phường Sài Gòn, 12 Lê Lợi" /></div>
+            <div className="field"><label htmlFor="job-location">Địa chỉ cụ thể</label><input id="job-location" name="locationDetail" value={values.locationDetail} onChange={update} maxLength={150} placeholder="12 Lê Lợi, Phường Sài Gòn" /><small>Ghi theo phường, xã mới, không ghi quận, huyện.</small></div>
             <div className="field"><label htmlFor="job-industry">Ngành nghề</label><input id="job-industry" name="industry" value={values.industry} onChange={update} maxLength={100} required placeholder="Dịch vụ ăn uống" /></div>
             <div className="field"><label htmlFor="job-unit">Tính thù lao</label>
               <select id="job-unit" name="salaryUnit" value={values.salaryUnit} onChange={update} required>
@@ -281,7 +324,9 @@ export default function JobMarketplace({ session, intent, flash, onRequestAuth, 
   const [salaryUnit, setSalaryUnit] = useState('HOUR')
   const [window_, setWindow] = useState({ from: '', to: '' })
   const [includeFlexible, setIncludeFlexible] = useState(true)
-  const [selected, setSelected] = useState(null)
+  const [jobId, setJobId] = useState(jobIdFromPath)
+  const [fetched, setFetched] = useState({ id: null, job: null, error: '' })
+  const [sort, setSort] = useState('newest')
   const [applying, setApplying] = useState(() => (intent?.type === 'apply' && student ? intent.job : null))
   const [editing, setEditing] = useState(() => (intent?.type === 'post' && employer ? { ...EMPTY_JOB } : null))
   const [loading, setLoading] = useState(true)
@@ -311,6 +356,53 @@ export default function JobMarketplace({ session, intent, flash, onRequestAuth, 
     return () => controller.abort()
   }, [employer, refreshKey, session?.accessToken])
 
+  // Nút Back / Forward của trình duyệt
+  useEffect(() => {
+    const onPop = () => setJobId(jobIdFromPath())
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+
+  // Trang chi tiết: lấy tin trong danh sách đã tải; mở thẳng link chia sẻ thì gọi /api/jobs/{id}
+  const listedJob = jobId ? allJobs.find((job) => job.id === jobId) || mine.find((job) => job.id === jobId) : null
+  useEffect(() => {
+    if (!jobId || loading || listedJob || fetched.id === jobId) return
+    const controller = new AbortController()
+    async function loadJob() {
+      try {
+        const job = await callApi(`/api/jobs/${jobId}`, { signal: controller.signal })
+        if (!controller.signal.aborted) setFetched({ id: jobId, job, error: '' })
+      } catch (err) {
+        if (!controller.signal.aborted) setFetched({ id: jobId, job: null, error: err instanceof TypeError ? 'Không kết nối được máy chủ.' : '' })
+      }
+    }
+    loadJob()
+    return () => controller.abort()
+  }, [jobId, loading, listedJob, fetched.id])
+  const detailJob = listedJob || (fetched.id === jobId ? fetched.job : null)
+  const detailLoading = Boolean(jobId) && !detailJob && (loading || fetched.id !== jobId)
+
+  useEffect(() => {
+    document.title = detailJob
+      ? `${detailJob.title} – ${employerNameOf(detailJob)} | Student Freelance`
+      : 'Student Freelance Marketplace – Việc làm cho sinh viên'
+  }, [detailJob])
+
+  function openJob(job) {
+    window.history.pushState({ fromList: true }, '', `/viec-lam/${job.id}`)
+    setJobId(job.id)
+    window.scrollTo({ top: 0 })
+  }
+
+  function leaveJob() {
+    if (window.history.state?.fromList) {
+      window.history.back()
+      return
+    }
+    window.history.pushState({}, '', '/')
+    setJobId(null)
+  }
+
   const list = view === 'mine' && employer ? mine : allJobs
   const industries = useMemo(() => {
     const counts = new Map()
@@ -324,7 +416,7 @@ export default function JobMarketplace({ session, intent, flash, onRequestAuth, 
   const salaryFloor = Number(minSalary)
   const windowValid = !window_.from || !window_.to || toMinutes(window_.to) > toMinutes(window_.from)
   const visible = useMemo(() => list.filter((job) => {
-    const haystack = `${job.title} ${job.description} ${job.industry} ${job.location}`.toLocaleLowerCase('vi-VN')
+    const haystack = `${job.title} ${job.employerName || ''} ${job.description} ${job.industry} ${job.location}`.toLocaleLowerCase('vi-VN')
     return haystack.includes(query.toLocaleLowerCase('vi-VN').trim())
       && (industry === 'all' || job.industry === industry)
       && (location === 'all' || areaOf(job.location) === location)
@@ -333,6 +425,18 @@ export default function JobMarketplace({ session, intent, flash, onRequestAuth, 
       && (!(salaryFloor > 0) || ((job.salaryUnit || 'HOUR') === salaryUnit && Number(job.salaryMax) >= salaryFloor))
       && (!windowValid || fitsWindow(job, window_.from, window_.to, includeFlexible))
   }), [list, query, industry, location, jobType, salaryFloor, salaryUnit, window_, includeFlexible, windowValid])
+  // Sprint 6: sắp xếp và phân trang; đổi bộ lọc / cách sắp xếp thì về trang 1
+  const sorted = useMemo(() => sortJobs(visible, sort), [visible, sort])
+  const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE))
+  const filterKey = JSON.stringify([view, query, industry, location, jobType, minSalary, salaryUnit, window_, includeFlexible, sort])
+  const [paging, setPaging] = useState({ key: filterKey, page: 1 })
+  const page = paging.key === filterKey ? Math.min(paging.page, pageCount) : 1
+  const pageJobs = sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  function goPage(next) {
+    setPaging({ key: filterKey, page: next })
+    if (view === 'home') scrollToId('jobs')
+    else window.scrollTo({ top: 0 })
+  }
   const filtersActive = Boolean(query.trim()) || industry !== 'all' || location !== 'all' || jobType !== 'all' || salaryFloor > 0 || Boolean(window_.from)
   const typeCounts = { PART_TIME: allJobs.filter((job) => employmentTypeOf(job) === 'PART_TIME').length, FULL_TIME: allJobs.filter((job) => employmentTypeOf(job) === 'FULL_TIME').length }
   const shiftCounts = SHIFTS.map((shift) => ({ ...shift, count: allJobs.filter((job) => hasWorkTime(job) && fitsWindow(job, shift.from, shift.to, false)).length }))
@@ -361,7 +465,10 @@ export default function JobMarketplace({ session, intent, flash, onRequestAuth, 
 
   function go(next) {
     setView(next)
-    setSelected(null)
+    if (jobId) {
+      window.history.pushState({}, '', '/')
+      setJobId(null)
+    }
     setError('')
     setNotice('')
     if (next !== 'home') clearFilters()
@@ -375,7 +482,7 @@ export default function JobMarketplace({ session, intent, flash, onRequestAuth, 
   }
 
   function pickShift(from, to, flexibleOnly = false) {
-    if (view !== 'home') setView('home')
+    if (view !== 'home' || jobId) go('home')
     setWindow(flexibleOnly ? { from: '', to: '' } : { from, to })
     setIncludeFlexible(true)
     if (flexibleOnly) setQuery('')
@@ -393,7 +500,7 @@ export default function JobMarketplace({ session, intent, flash, onRequestAuth, 
       return
     }
     if (student) setApplying(job)
-    else setSelected(job)
+    else openJob(job)
   }
 
   function postJob() {
@@ -407,7 +514,10 @@ export default function JobMarketplace({ session, intent, flash, onRequestAuth, 
 
   function startEdit(job) {
     const place = splitLocation(job.location)
-    setEditing({ ...job, province: place.province, locationDetail: place.detail, employmentType: employmentTypeOf(job), salaryUnit: job.salaryUnit || 'HOUR', salaryMin: String(job.salaryMin), salaryMax: String(job.salaryMax), startTime: hhmm(job.startTime), endTime: hhmm(job.endTime) })
+    setEditing({ ...job, province: place.province, locationDetail: place.detail, employmentType: employmentTypeOf(job), salaryUnit: job.salaryUnit || 'HOUR', salaryMin: String(job.salaryMin), salaryMax: String(job.salaryMax), startTime: hhmm(job.startTime), endTime: hhmm(job.endTime),
+      requirements: job.requirements || '', benefits: job.benefits || '', vacancies: job.vacancies ? String(job.vacancies) : '1',
+      // Tin cũ đã quá hạn: để trống cho nhà tuyển dụng chọn hạn mới
+      applicationDeadline: job.applicationDeadline && job.applicationDeadline >= isoToday() ? job.applicationDeadline : '' })
     setError('')
   }
 
@@ -418,8 +528,7 @@ export default function JobMarketplace({ session, intent, flash, onRequestAuth, 
       const update = Boolean(editing.id)
       await callApi(update ? `/api/jobs/${editing.id}` : '/api/jobs', { method: update ? 'PUT' : 'POST', token: session.accessToken, body: payload })
       setEditing(null)
-      setSelected(null)
-      setView('mine')
+      go('mine')
       clearFilters()
       setNotice(update ? 'Đã lưu thay đổi. Tin đang chờ Quản trị viên duyệt lại.' : 'Đã gửi tin. Tin sẽ hiển thị cho sinh viên sau khi Quản trị viên duyệt.')
       refresh()
@@ -486,8 +595,13 @@ export default function JobMarketplace({ session, intent, flash, onRequestAuth, 
       {error && <p className="form-error page-message" role="alert">{error}</p>}
       {notice && <p className="form-notice page-message" role="status">{notice}</p>}
       <div className="result-header">
-        <strong>{loading ? 'Đang tải việc làm...' : `${visible.length} việc phù hợp`}</strong>
+        <strong>{loading ? 'Đang tải việc làm...' : visible.length > PAGE_SIZE ? `${visible.length} việc phù hợp · trang ${page}/${pageCount}` : `${visible.length} việc phù hợp`}</strong>
         <div className="result-tools">
+          <label className="sort-field"><span>Sắp xếp</span>
+            <select value={sort} onChange={(event) => setSort(event.target.value)}>
+              {Object.entries(SORTS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </label>
           {filtersActive && <button type="button" className="text-button" onClick={clearFilters}>Xóa bộ lọc</button>}
           <button type="button" className="text-button" onClick={refresh} disabled={loading}>Tải lại</button>
         </div>
@@ -503,12 +617,24 @@ export default function JobMarketplace({ session, intent, flash, onRequestAuth, 
           {!filtersActive && view === 'mine' && <button type="button" className="primary-button" onClick={postJob}>Đăng tin tuyển dụng</button>}
         </div>
       ) : (
-        <div className="job-list">
-          {visible.map((job) => (
-            <JobCard key={job.id} job={job} onOpen={setSelected} onApply={apply} applyLabel={applyLabel}
-              showActions={view === 'mine' && employer} onEdit={startEdit} onFill={fillJob} onComplete={completeJob} busy={saving} />
-          ))}
-        </div>
+        <>
+          {sort === 'salary' && <p className="sort-hint">Thù lao được so trong cùng đơn vị: lương tháng trước, rồi theo buổi, rồi theo giờ.</p>}
+          <div className="job-list">
+            {pageJobs.map((job) => (
+              <JobCard key={job.id} job={job} onOpen={openJob} onApply={apply} applyLabel={applyLabel}
+                showActions={view === 'mine' && employer} onEdit={startEdit} onFill={fillJob} onComplete={completeJob} busy={saving} />
+            ))}
+          </div>
+          {pageCount > 1 && (
+            <nav className="pagination" aria-label="Phân trang việc làm">
+              <button type="button" disabled={page === 1} onClick={() => goPage(page - 1)}>Trước</button>
+              {Array.from({ length: pageCount }, (_, index) => index + 1).map((number) => (
+                <button key={number} type="button" className={number === page ? 'active' : ''} aria-current={number === page ? 'page' : undefined} onClick={() => goPage(number)}>{number}</button>
+              ))}
+              <button type="button" disabled={page === pageCount} onClick={() => goPage(page + 1)}>Sau</button>
+            </nav>
+          )}
+        </>
       )}
     </>
   )
@@ -541,7 +667,7 @@ export default function JobMarketplace({ session, intent, flash, onRequestAuth, 
         <div className="topbar-inner">
           <button type="button" className="brand" onClick={() => go('home')} aria-label="Về trang chủ">
             <span className="brand-mark">SF</span>
-            <span className="brand-name">Student Freelance<small>Việc làm thêm cho sinh viên</small></span>
+            <span className="brand-name">Student Freelance<small>Việc làm cho sinh viên</small></span>
           </button>
           <nav className="topnav" aria-label="Điều hướng chính">
             {signedIn
@@ -574,14 +700,18 @@ export default function JobMarketplace({ session, intent, flash, onRequestAuth, 
         </div>
       </header>
 
-      {view === 'home' ? (
+      {jobId ? (
+        <JobDetailPage job={detailJob} loading={detailLoading} error={fetched.id === jobId ? fetched.error : ''}
+          canApply={!employer && !admin} onApply={apply} onBack={leaveJob} onOpenJob={openJob}
+          sameEmployerJobs={detailJob ? allJobs.filter((job) => job.employerId === detailJob.employerId && job.id !== detailJob.id).slice(0, 3) : []} />
+      ) : view === 'home' ? (
         <main>
           <section className="hero">
             <div className="hero-inner">
               <div className="hero-top">
               <div className="hero-copy">
-              <h1>{employer ? 'Tuyển sinh viên đúng ca bạn cần.' : 'Việc làm thêm vừa với giờ rảnh của bạn.'}</h1>
-              <p className="hero-lead">{employer ? 'Đăng tin kèm khung giờ làm việc để sinh viên rảnh đúng ca tìm thấy bạn.' : 'Chọn ngành nghề, khu vực và khung giờ bạn rảnh ở bộ lọc bên dưới, chúng tôi chỉ hiện những ca làm nằm gọn trong đó.'}</p>
+              <h1>{employer ? 'Tuyển sinh viên làm theo ca hoặc toàn thời gian.' : 'Việc làm hợp với lịch học của bạn.'}</h1>
+              <p className="hero-lead">{employer ? 'Đăng tin kèm khung giờ làm việc để sinh viên phù hợp tìm thấy bạn.' : 'Việc bán thời gian theo ca và việc toàn thời gian cho sinh viên sắp tốt nghiệp. Chọn ngành nghề, khu vực và khung giờ bạn rảnh ở bộ lọc bên dưới.'}</p>
               <button type="button" className="cta-button hero-cta" onClick={() => scrollToId('jobs')}><Icon name="search" size={18} />{employer ? 'Xem việc đang tuyển' : 'Tìm việc phù hợp'}</button>
               <dl className="hero-stats">
                 <div><dt>Việc đang tuyển</dt><dd>{allJobs.length}</dd></div>
@@ -595,7 +725,7 @@ export default function JobMarketplace({ session, intent, flash, onRequestAuth, 
                 <ol>
                   {dayBoard.map((job) => (
                     <li key={job.id}>
-                      <button type="button" onClick={() => setSelected(job)}>
+                      <button type="button" onClick={() => openJob(job)}>
                         <span className={`board-time period-bg-${periodOf(job)}`}>{hhmm(job.startTime)}<small>{hhmm(job.endTime)}</small></span>
                         <span className="board-text"><strong>{job.title}</strong><span className="board-sub"><TypeBadge job={job} size="sm" /><small>{areaOf(job.location)}</small></span><em>{salaryLabel(job)}</em></span>
                       </button>
@@ -672,7 +802,7 @@ export default function JobMarketplace({ session, intent, flash, onRequestAuth, 
                     <h3>Lương theo giờ cao nhất</h3>
                     <ul className="top-paid">
                       {topPaid.map((job) => (
-                        <li key={job.id}><button type="button" onClick={() => setSelected(job)}><IndustryBadge industry={job.industry} size="sm" /><span><strong>{job.title}</strong><small>{salaryLabel(job)}</small></span></button></li>
+                        <li key={job.id}><button type="button" onClick={() => openJob(job)}><IndustryBadge industry={job.industry} size="sm" /><span><strong>{job.title}</strong><small>{salaryLabel(job)}</small></span></button></li>
                       ))}
                     </ul>
                   </section>
@@ -698,7 +828,7 @@ export default function JobMarketplace({ session, intent, flash, onRequestAuth, 
                   {!employer && (
                     <section className="aside-card promo">
                       <h3>Bạn đang tuyển người?</h3>
-                      <p>Đăng tin kèm khung giờ để sinh viên rảnh đúng ca tìm thấy bạn.</p>
+                      <p>Đăng tin bán thời gian hoặc toàn thời gian để sinh viên phù hợp tìm thấy bạn.</p>
                       <button type="button" className="cta-button small" onClick={postJob}>Đăng tin</button>
                     </section>
                   )}
@@ -711,8 +841,8 @@ export default function JobMarketplace({ session, intent, flash, onRequestAuth, 
             <section className="employer-band" id="employers">
               <div className="container employer-inner">
                 <div>
-                  <h2>Cần người làm theo ca?</h2>
-                  <p>Đăng tin miễn phí, ghi rõ khung giờ và nhận đơn từ sinh viên rảnh đúng ca đó.</p>
+                  <h2>Bạn đang tuyển sinh viên?</h2>
+                  <p>Đăng tin miễn phí cho việc bán thời gian hoặc toàn thời gian và nhận đơn từ sinh viên phù hợp.</p>
                 </div>
                 <button type="button" className="light-button" onClick={postJob}>Đăng tin tuyển dụng</button>
               </div>
@@ -746,7 +876,7 @@ export default function JobMarketplace({ session, intent, flash, onRequestAuth, 
         <div className="container footer-grid">
           <div className="footer-brand">
             <span className="brand-mark">SF</span>
-            <p>Student Freelance Marketplace kết nối sinh viên với việc làm bán thời gian theo ca.</p>
+            <p>Student Freelance Marketplace kết nối sinh viên với việc làm bán thời gian theo ca và việc làm toàn thời gian.</p>
           </div>
           <div>
             <h3>Sinh viên</h3>
@@ -767,37 +897,6 @@ export default function JobMarketplace({ session, intent, flash, onRequestAuth, 
         <p className="footer-note">Đồ án Chuyên đề tốt nghiệp 2, Trường Đại học Văn Lang. Xây dựng bằng ReactJS, Spring Boot và MySQL.</p>
       </footer>
 
-      {selected && (
-        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null) }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="job-detail-title" className="job-modal job-detail">
-            <div className="modal-heading">
-              <div className="detail-head">
-                <IndustryBadge industry={selected.industry} size="lg" />
-                <div>
-                  <h2 id="job-detail-title">{selected.title}</h2>
-                  <span className="detail-pills"><TypeBadge job={selected} /><span className={`status-pill ${statusOf(selected).className}`}>{statusOf(selected).label}</span></span>
-                </div>
-              </div>
-              <button type="button" className="close-button" aria-label="Đóng" onClick={() => setSelected(null)}><Icon name="close" size={18} /></button>
-            </div>
-            <div className="job-detail-info">
-              <div><small>Ngành nghề</small><strong>{selected.industry}</strong></div>
-              <div><small>Loại hình</small><strong>{EMPLOYMENT_TYPES[employmentTypeOf(selected)].label}</strong></div>
-              <div><small>Địa điểm</small><strong>{selected.location}</strong></div>
-              <div><small>Thù lao</small><strong className="money">{salaryLabel(selected)}</strong></div>
-              <div><small>Khung giờ</small><strong>{workTimeLabel(selected)}</strong><DayBar from={selected.startTime} to={selected.endTime} period={periodOf(selected)} /></div>
-              <div><small>Ngày làm và ghi chú lịch</small><strong>{selected.workSchedule}</strong></div>
-              <div className="span-2"><small>Đánh giá nhà tuyển dụng</small><RatingBadge userId={selected.employerId} empty="Nhà tuyển dụng chưa có đánh giá" /></div>
-            </div>
-            <h3>Mô tả công việc</h3>
-            <p className="detail-description">{selected.description}</p>
-            <div className="modal-actions">
-              <button type="button" className="outline-button" onClick={() => setSelected(null)}>Đóng</button>
-              {!employer && !admin && selected.jobStatus === 'OPEN' && <button type="button" className="primary-button" onClick={() => { const job = selected; setSelected(null); apply(job) }}>Ứng tuyển</button>}
-            </div>
-          </section>
-        </div>
-      )}
       {applying && <ApplyJobModal job={applying} token={session.accessToken} onCancel={() => setApplying(null)} onSuccess={() => { setApplying(null); go('applications'); setNotice('Đã gửi đơn ứng tuyển. Theo dõi kết quả tại đây.') }} />}
       {editing && <JobForm key={editing.id || 'new'} initial={editing} saving={saving} serverError={error} onCancel={() => setEditing(null)} onSave={saveJob} />}
     </div>
