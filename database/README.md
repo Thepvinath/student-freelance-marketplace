@@ -128,3 +128,28 @@ Chạy **sau cùng**. Thêm 2 nhà tuyển dụng demo (`gioimoi.demo@example.co
 `bienngoc.demo@example.com` – Khách sạn Biển Ngọc, mật khẩu `Demo@2026`) và 30 tin ở nhiều khung giờ:
 sáng sớm từ 05:00, trưa, chiều, tối, khuya đến 23:00 và giờ linh hoạt; 26 bán thời gian, 4 toàn thời gian;
 thù lao /giờ, /buổi, /tháng; nhiều tỉnh, thành. Sau khi chạy đủ các file Sprint 5, CSDL demo có **47 tin**.
+
+## Sprint 6 – Chi tiết tin tuyển dụng (`sprint6-job-details.sql`)
+
+Chạy **sau** `sprint5-demo-jobs.sql`. Thêm 4 cột vào `job_posts` (đều cho phép `NULL`):
+
+| Cột | Kiểu | Ý nghĩa |
+|---|---|---|
+| `requirements` | `TEXT` | Yêu cầu ứng viên |
+| `benefits` | `TEXT` | Quyền lợi |
+| `vacancies` | `INT` | Số lượng cần tuyển |
+| `application_deadline` | `DATE` | Hạn nộp hồ sơ – tin quá hạn không còn hiện ở trang chủ và không nhận đơn |
+
+- 47 tin demo được tách mô tả thành **Mô tả / Yêu cầu / Quyền lợi** và có số lượng cần tuyển.
+- Tin nhà tuyển dụng tự đăng có sẵn đề mục `Yêu cầu:` và `Quyền lợi:` trong mô tả được tách nguyên văn ra 3 cột.
+- Tin cũ có hạn nộp = ngày đăng + 30 ngày.
+- Địa chỉ quận cũ đổi sang phường mới sau sắp xếp đơn vị hành chính 2025
+  (Quận 1 → Phường Sài Gòn, Quận 3 → Phường Xuân Hòa, Quận 7 → Phường Tân Mỹ, Quận Bình Thạnh → Phường Bình Thạnh,
+  Quận Gò Vấp → Phường Gò Vấp, Quận Cầu Giấy → Phường Cầu Giấy, Quận Đống Đa → Phường Đống Đa,
+  Quận Hai Bà Trưng → Phường Hai Bà Trưng; `P.An Hội Tây` → `Phường An Hội Tây`).
+
+Chỉ thêm cột khi chưa có và chỉ điền cho tin còn trống, không `DROP`, không `DELETE`; chạy lại nhiều lần không ghi đè.
+Cuối file có câu `SELECT` kiểm tra: `chua_co_yeu_cau`, `chua_co_han_nop`, `con_dia_chi_quan` đều phải bằng 0.
+
+- CSDL đang dùng (Railway): chỉ chạy `sprint6-job-details.sql`
+- CSDL mới: các file như trên → `sprint6-job-details.sql`
