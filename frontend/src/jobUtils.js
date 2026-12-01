@@ -144,3 +144,123 @@ const INDUSTRY_LOOK = [
 export function industryLook(industry) {
   return INDUSTRY_LOOK.find((item) => item.match.test(industry || '')) || { icon: 'briefcase', tone: 'slate' }
 }
+
+// ---------- Sprint 6: ngày đăng, hạn nộp ----------
+const DAY_MS = 24 * 3600 * 1000
+
+// "2026-11-26" hoặc "2026-11-26T09:24:15" → ngày theo giờ máy (bỏ phần giờ)
+function dayOf(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ''))
+  return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : null
+}
+
+function today() {
+  const now = new Date()
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate())
+}
+
+function daysBetween(from, to) {
+  return Math.round((to - from) / DAY_MS)
+}
+
+export function formatDay(value) {
+  const day = dayOf(value)
+  return day ? day.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' }) : ''
+}
+
+// Ngày đăng: "Hôm nay", "Hôm qua", "5 ngày trước", "2 tuần trước", "3 tháng trước"
+export function postedAgo(createdAt) {
+  const day = dayOf(createdAt)
+  if (!day) return ''
+  const days = daysBetween(day, today())
+  if (days <= 0) return 'Hôm nay'
+  if (days === 1) return 'Hôm qua'
+  if (days < 14) return `${days} ngày trước`
+  if (days < 60) return `${Math.floor(days / 7)} tuần trước`
+  return `${Math.floor(days / 30)} tháng trước`
+}
+
+// Hạn nộp: { date: '31/12/2026', daysLeft, expired, soon, label }
+export function deadlineOf(job) {
+  const day = dayOf(job?.applicationDeadline)
+  if (!day) return null
+  const daysLeft = daysBetween(today(), day)
+  const expired = daysLeft < 0
+  const label = expired ? 'Đã hết hạn nộp'
+    : daysLeft === 0 ? 'Hạn nộp hôm nay'
+    : `Còn ${daysLeft} ngày`
+  return { date: formatDay(job.applicationDeadline), daysLeft, expired, soon: !expired && daysLeft <= 3, label }
+}
+
+export function acceptsApplications(job) {
+  return job?.jobStatus === 'OPEN' && !deadlineOf(job)?.expired
+}
+
+export function isoToday() {
+  const d = today()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+// ---------- Sprint 6: nhà tuyển dụng ----------
+export function employerNameOf(job) {
+  return job?.employerName || `Nhà tuyển dụng #${job?.employerId ?? ''}`
+}
+
+// Logo chữ: lấy chữ cái đầu của 2 từ cuối trong tên công ty
+// ("Cà phê Sông Mây" → "SM", "Công ty TNHH Phần mềm Lam Sơn" → "LS")
+export function companyInitials(name) {
+  const words = String(name || '').normalize('NFC').split(/\s+/).filter((word) => /\p{L}/u.test(word))
+  if (words.length === 0) return '?'
+  if (words.length === 1) return words[0].slice(0, 2).toLocaleUpperCase('vi-VN')
+  return words.slice(-2).map((word) => word[0]).join('').toLocaleUpperCase('vi-VN')
+}
+
+const LOGO_TONES = ['cobalt', 'coral', 'teal', 'violet', 'amber', 'pink', 'navy', 'mint']
+
+// Cùng một công ty luôn ra cùng một màu
+export function companyTone(name) {
+  let hash = 0
+  for (const char of String(name || '')) hash = (hash * 31 + char.codePointAt(0)) >>> 0
+  return LOGO_TONES[hash % LOGO_TONES.length]
+}
+
+// ---------- Sprint 6: nội dung tin theo dòng ----------
+// Mỗi dòng là một ý; bỏ ký hiệu đầu dòng "-", "•", "+", "*" người đăng tự gõ
+export function linesOf(text) {
+  return String(text || '').split(/\r?\n/).map((line) => line.replace(/^\s*[-•+*]\s*/, '').trim()).filter(Boolean)
+}
+
+// ---------- Sprint 6: sắp xếp ----------
+export const SORTS = {
+  newest: 'Mới đăng nhất',
+  salary: 'Thù lao cao nhất',
+  deadline: 'Sắp hết hạn nộp',
+}
+
+// So sánh thù lao trong cùng đơn vị: tháng trước, rồi buổi, rồi giờ
+const UNIT_RANK = { MONTH: 0, SHIFT: 1, HOUR: 2 }
+
+export function sortJobs(jobs, sort) {
+  const list = [...jobs]
+  const created = (job) => Date.parse(job.createdAt || '') || 0
+  if (sort === 'salary') {
+    return list.sort((a, b) => (UNIT_RANK[a.salaryUnit] ?? 2) - (UNIT_RANK[b.salaryUnit] ?? 2)
+      || Number(b.salaryMax) - Number(a.salaryMax) || created(b) - created(a))
+  }
+  if (sort === 'deadline') {
+    const due = (job) => dayOf(job.applicationDeadline)?.getTime() ?? Number.MAX_SAFE_INTEGER
+    return list.sort((a, b) => due(a) - due(b) || created(b) - created(a))
+  }
+  return list.sort((a, b) => created(b) - created(a))
+}
+
+// ---------- Sprint 6: địa chỉ theo đơn vị hành chính mới ----------
+// "P.An Hội Tây" / "P. Bến Thành" → "Phường An Hội Tây" / "Phường Bến Thành"
+export function normalizeAddress(text) {
+  return String(text || '').replace(/(^|,\s*)P\.\s*/g, '$1Phường ').replace(/\s+/g, ' ').trim()
+}
+
+// Từ 01/7/2025 không còn cấp quận, huyện
+export function hasOldDistrict(text) {
+  return /(^|,\s*)(quận|huyện|q\.)\s*/i.test(String(text || ''))
+}
