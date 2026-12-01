@@ -61,6 +61,10 @@ public class ApplicationService {
         if (job.getJobStatus() != JobStatus.OPEN) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Job is no longer open");
         }
+        // Sprint 6: quá hạn nộp hồ sơ thì không nhận đơn
+        if (!job.isAcceptingApplications(java.time.LocalDate.now())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Application deadline has passed");
+        }
         if (applications.existsByJobIdAndStudentId(jobId, studentId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "You already applied for this job");
         }

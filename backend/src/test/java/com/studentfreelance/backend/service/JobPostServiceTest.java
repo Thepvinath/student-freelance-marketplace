@@ -3,6 +3,7 @@ package com.studentfreelance.backend.service;
 import com.studentfreelance.backend.dto.JobPostRequest;
 import com.studentfreelance.backend.entity.*;
 import com.studentfreelance.backend.repository.ApplicationRepository;
+import com.studentfreelance.backend.repository.EmployerProfileRepository;
 import com.studentfreelance.backend.repository.JobPostRepository;
 import com.studentfreelance.backend.repository.UserRepository;
 
@@ -16,6 +17,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
@@ -33,6 +35,7 @@ class JobPostServiceTest {
     private ApplicationRepository applications;
     private NotificationService notifications;
     private UserRepository users;
+    private EmployerProfileRepository employerProfiles;
     private JobPostService service;
 
     @BeforeEach
@@ -41,11 +44,17 @@ class JobPostServiceTest {
         applications = mock(ApplicationRepository.class);
         notifications = mock(NotificationService.class);
         users = mock(UserRepository.class);
-        service = new JobPostService(jobs, applications, mock(EntityManager.class), notifications, users);
+        employerProfiles = mock(EmployerProfileRepository.class);
+        service = new JobPostService(jobs, applications, mock(EntityManager.class), notifications, users, employerProfiles);
     }
 
     private static JobPostRequest request(LocalTime start, LocalTime end) {
-        return new JobPostRequest("Phục vụ ca chiều", "Mô tả", "Dịch vụ ăn uống", "Quận 3, TP. Hồ Chí Minh",
+        return request(start, end, LocalDate.now().plusDays(14));
+    }
+
+    private static JobPostRequest request(LocalTime start, LocalTime end, LocalDate deadline) {
+        return new JobPostRequest("Phục vụ ca chiều", "Mô tả", "Có thể làm 4 buổi/tuần", "Đồ uống miễn phí", 2, deadline,
+            "Dịch vụ ăn uống", "Phường Xuân Hòa, TP. Hồ Chí Minh",
             new BigDecimal("25000"), new BigDecimal("28000"), SalaryUnit.HOUR, "Thứ Hai – thứ Sáu", start, end,
             EmploymentType.PART_TIME);
     }
@@ -124,7 +133,8 @@ class JobPostServiceTest {
     void newJobWaitsForAdminApproval() {
         when(users.findByRole(Role.ADMIN)).thenReturn(List.of(admin(9L)));
         when(jobs.saveAndFlush(any(JobPost.class))).thenAnswer(call -> call.getArgument(0));
-        JobPostRequest fullTime = new JobPostRequest("Nhân viên văn phòng", "Mô tả", "Văn phòng",
+        JobPostRequest fullTime = new JobPostRequest("Nhân viên văn phòng", "Mô tả", null, null, 1,
+            LocalDate.now().plusDays(30), "Văn phòng",
             "Phường Sài Gòn, TP. Hồ Chí Minh", new BigDecimal("8000000"), new BigDecimal("10000000"),
             SalaryUnit.MONTH, "Thứ Hai – thứ Sáu", LocalTime.of(8, 0), LocalTime.of(17, 0), EmploymentType.FULL_TIME);
 
@@ -158,5 +168,37 @@ class JobPostServiceTest {
 
         assertThat(response.moderationStatus()).isEqualTo(ModerationStatus.PENDING);
         assertThat(response.moderationNote()).isNull();
+    }
+
+    @Test
+    @DisplayName("TC-U20: Hạn nộp hồ sơ ở quá khứ → 400, không lưu tin")
+    void rejectsDeadlineInThePast() {
+        assertThatThrownBy(() -> service.create(
+                request(LocalTime.of(17, 0), LocalTime.of(19, 0), LocalDate.now().minusDays(1)), 3L))
+            .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST));
+        verify(jobs, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("TC-U21: Trang chủ ẩn tin quá hạn nộp và hiện tên công ty của nhà tuyển dụng")
+    void publicListHidesExpiredJobsAndShowsCompanyName() {
+        JobPost open = job(10, 3, JobStatus.OPEN);
+        open.setApplicationDeadline(LocalDate.now());
+        JobPost expired = job(11, 3, JobStatus.OPEN);
+        expired.setApplicationDeadline(LocalDate.now().minusDays(1));
+        when(jobs.findByJobStatusAndModerationStatusOrderByCreatedAtDesc(JobStatus.OPEN, ModerationStatus.APPROVED))
+            .thenReturn(List.of(open, expired));
+        User owner = new User();
+        ReflectionTestUtils.setField(owner, "id", 3L);
+        owner.setFullName("Phạm Thu Trang");
+        EmployerProfile profile = new EmployerProfile(3L);
+        profile.setOrganizationName("Cà phê Sông Mây");
+        when(users.findAllById(any())).thenReturn(List.of(owner));
+        when(employerProfiles.findAllById(any())).thenReturn(List.of(profile));
+
+        var result = service.getOpenJobs();
+
+        assertThat(result).extracting(r -> r.id()).containsExactly(10L);
+        assertThat(result.get(0).employerName()).isEqualTo("Cà phê Sông Mây");
     }
 }

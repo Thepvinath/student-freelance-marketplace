@@ -118,6 +118,9 @@ public class SecurityConfig {
                 // (index.html, JS/CSS/font trong /assets) để web và API dùng chung một địa chỉ.
                 .requestMatchers(HttpMethod.GET, "/", "/index.html", "/favicon.svg", "/icons.svg", "/assets/**")
                     .permitAll()
+                // Sprint 6: trang chi tiết việc làm có đường dẫn riêng để chia sẻ (/viec-lam/123)
+                .requestMatchers(HttpMethod.GET, "/viec-lam/*")
+                    .permitAll()
 
                 .anyRequest().denyAll()
             )

@@ -7,14 +7,21 @@ import com.studentfreelance.backend.entity.ModerationStatus;
 import com.studentfreelance.backend.entity.SalaryUnit;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 
 public record JobPostResponse(
     Long id,
     Long employerId,
+    // Sprint 6: tên công ty (organization_name), nếu trống thì họ tên nhà tuyển dụng
+    String employerName,
     String title,
     String description,
+    String requirements,
+    String benefits,
+    Integer vacancies,
+    LocalDate applicationDeadline,
     String industry,
     String location,
     BigDecimal salaryMin,
@@ -32,11 +39,20 @@ public record JobPostResponse(
     LocalDateTime createdAt
 ) {
     public static JobPostResponse from(JobPost job) {
+        return from(job, null);
+    }
+
+    public static JobPostResponse from(JobPost job, String employerName) {
         return new JobPostResponse(
             job.getId(),
             job.getEmployerId(),
+            employerName,
             job.getTitle(),
             job.getDescription(),
+            job.getRequirements(),
+            job.getBenefits(),
+            job.getVacancies(),
+            job.getApplicationDeadline(),
             job.getIndustry(),
             job.getLocation(),
             job.getSalaryMin(),
