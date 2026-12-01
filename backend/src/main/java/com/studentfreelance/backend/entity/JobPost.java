@@ -2,6 +2,7 @@ package com.studentfreelance.backend.entity;
 
 import jakarta.persistence.*;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 
@@ -21,6 +22,16 @@ public class JobPost {
 
     @Column(nullable = false, columnDefinition = "TEXT")
     private String description;
+
+    // Sprint 6: chi tiết tin – Yêu cầu, Quyền lợi, Số lượng cần tuyển
+    @Column(columnDefinition = "TEXT")
+    private String requirements;
+
+    @Column(columnDefinition = "TEXT")
+    private String benefits;
+
+    @Column
+    private Integer vacancies;
 
     @Column(nullable = false, length = 100)
     private String industry;
@@ -56,6 +67,10 @@ public class JobPost {
     @Enumerated(EnumType.STRING)
     @Column(name = "employment_type", nullable = false)
     private EmploymentType employmentType = EmploymentType.PART_TIME;
+
+    // Sprint 6: hạn nộp hồ sơ. NULL = không ghi hạn (tin cũ).
+    @Column(name = "application_deadline")
+    private LocalDate applicationDeadline;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "job_status", nullable = false)
@@ -108,6 +123,43 @@ public class JobPost {
 
     public void setDescription(String description) {
         this.description = description;
+    }
+
+    public String getRequirements() {
+        return requirements;
+    }
+
+    public void setRequirements(String requirements) {
+        this.requirements = requirements;
+    }
+
+    public String getBenefits() {
+        return benefits;
+    }
+
+    public void setBenefits(String benefits) {
+        this.benefits = benefits;
+    }
+
+    public Integer getVacancies() {
+        return vacancies;
+    }
+
+    public void setVacancies(Integer vacancies) {
+        this.vacancies = vacancies;
+    }
+
+    public LocalDate getApplicationDeadline() {
+        return applicationDeadline;
+    }
+
+    public void setApplicationDeadline(LocalDate applicationDeadline) {
+        this.applicationDeadline = applicationDeadline;
+    }
+
+    // Sprint 6: còn nhận hồ sơ nếu chưa ghi hạn hoặc hôm nay chưa quá hạn
+    public boolean isAcceptingApplications(LocalDate today) {
+        return applicationDeadline == null || !applicationDeadline.isBefore(today);
     }
 
     public String getIndustry() {

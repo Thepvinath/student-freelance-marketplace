@@ -5,6 +5,7 @@ import com.studentfreelance.backend.entity.SalaryUnit;
 
 import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalTime;
 
 public record JobPostRequest(
@@ -15,6 +16,23 @@ public record JobPostRequest(
 
     @NotBlank
     String description,
+
+    // Sprint 6: Yêu cầu ứng viên và Quyền lợi (không bắt buộc)
+    @Size(max = 5000)
+    String requirements,
+
+    @Size(max = 5000)
+    String benefits,
+
+    // Sprint 6: số lượng cần tuyển
+    @NotNull
+    @Min(1)
+    @Max(999)
+    Integer vacancies,
+
+    // Sprint 6: hạn nộp hồ sơ, dạng "yyyy-MM-dd", không được ở quá khứ
+    @NotNull
+    LocalDate applicationDeadline,
 
     @NotBlank
     @Size(max = 100)

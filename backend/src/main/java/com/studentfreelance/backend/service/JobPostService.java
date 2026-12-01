@@ -3,6 +3,7 @@ package com.studentfreelance.backend.service;
 import com.studentfreelance.backend.dto.*;
 import com.studentfreelance.backend.entity.*;
 import com.studentfreelance.backend.repository.ApplicationRepository;
+import com.studentfreelance.backend.repository.EmployerProfileRepository;
 import com.studentfreelance.backend.repository.JobPostRepository;
 import com.studentfreelance.backend.repository.UserRepository;
 
@@ -13,7 +14,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDate;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class JobPostService {
@@ -23,29 +28,35 @@ public class JobPostService {
     private final EntityManager entityManager;
     private final NotificationService notifications;
     private final UserRepository users;
+    private final EmployerProfileRepository employerProfiles;
 
     public JobPostService(
             JobPostRepository repository,
             ApplicationRepository applications,
             EntityManager entityManager,
             NotificationService notifications,
-            UserRepository users) {
+            UserRepository users,
+            EmployerProfileRepository employerProfiles) {
         this.repository = repository;
         this.applications = applications;
         this.entityManager = entityManager;
         this.notifications = notifications;
         this.users = users;
+        this.employerProfiles = employerProfiles;
     }
 
     // Public: list only OPEN jobs that an ADMIN has approved (FR-12)
+    // Sprint 6: tin đã quá hạn nộp hồ sơ không hiện ở trang chủ
     @Transactional(readOnly = true)
     public List<JobPostResponse> getOpenJobs() {
-        return repository
+        LocalDate today = LocalDate.now();
+        List<JobPost> open = repository
             .findByJobStatusAndModerationStatusOrderByCreatedAtDesc(
                 JobStatus.OPEN, ModerationStatus.APPROVED)
             .stream()
-            .map(JobPostResponse::from)
+            .filter(job -> job.isAcceptingApplications(today))
             .toList();
+        return toResponses(open);
     }
 
     // Public: view an OPEN, approved job
@@ -63,7 +74,7 @@ public class JobPostService {
             );
         }
 
-        return JobPostResponse.from(job);
+        return toResponse(job);
     }
 
     // Employer: view own jobs
@@ -72,7 +83,7 @@ public class JobPostService {
         return repository
             .findByEmployerIdOrderByCreatedAtDesc(employerId)
             .stream()
-            .map(JobPostResponse::from)
+            .map(job -> JobPostResponse.from(job, employerName(employerId)))
             .toList();
     }
 
@@ -85,6 +96,7 @@ public class JobPostService {
 
         validateSalary(request);
         validateWorkTime(request);
+        validateDeadline(request);
 
         JobPost job = new JobPost();
         job.setEmployerId(employerId);
@@ -100,7 +112,7 @@ public class JobPostService {
 
         notifyAdmins("Tin mới \u201C" + saved.getTitle() + "\u201D đang chờ duyệt.");
 
-        return JobPostResponse.from(saved);
+        return toResponse(saved);
     }
 
     // Employer: update own OPEN job.
@@ -122,6 +134,7 @@ public class JobPostService {
 
         validateSalary(request);
         validateWorkTime(request);
+        validateDeadline(request);
         applyRequest(job, request);
 
         job.setModerationStatus(ModerationStatus.PENDING);
@@ -132,7 +145,7 @@ public class JobPostService {
         JobPost saved = repository.saveAndFlush(job);
         notifyAdmins("Tin \u201C" + saved.getTitle() + "\u201D vừa được chỉnh sửa, cần duyệt lại.");
 
-        return JobPostResponse.from(saved);
+        return toResponse(saved);
     }
 
     // Employer: mark own OPEN job as FILLED
@@ -159,9 +172,7 @@ public class JobPostService {
                 "Tin \u201C" + job.getTitle() + "\u201D đã đủ người.");
         }
 
-        return JobPostResponse.from(
-            repository.saveAndFlush(job)
-        );
+        return toResponse(repository.saveAndFlush(job));
     }
 
     // FR-09: Employer marks own FILLED job as COMPLETED.
@@ -197,9 +208,7 @@ public class JobPostService {
                 "Công việc \u201C" + job.getTitle() + "\u201D đã hoàn thành. Bạn có thể đánh giá nhà tuyển dụng.");
         }
 
-        return JobPostResponse.from(
-            repository.saveAndFlush(job)
-        );
+        return toResponse(repository.saveAndFlush(job));
     }
 
     // FR-12: báo cho mọi tài khoản ADMIN (không gắn với đơn ứng tuyển nào)
@@ -245,11 +254,56 @@ public class JobPostService {
         }
     }
 
+    // Sprint 6: hạn nộp hồ sơ không được ở quá khứ
+    private void validateDeadline(JobPostRequest request) {
+        if (request.applicationDeadline().isBefore(LocalDate.now())) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "applicationDeadline cannot be in the past"
+            );
+        }
+    }
+
+    // Sprint 6: tên hiển thị của nhà tuyển dụng = tên công ty,
+    // nếu chưa khai báo trong hồ sơ thì dùng họ tên tài khoản
+    private String employerName(Long employerId) {
+        return employerNames(List.of(employerId)).get(employerId);
+    }
+
+    private Map<Long, String> employerNames(Collection<Long> employerIds) {
+        Map<Long, String> names = new HashMap<>();
+        users.findAllById(employerIds)
+            .forEach(user -> names.put(user.getId(), user.getFullName()));
+        employerProfiles.findAllById(employerIds).forEach(profile -> {
+            String organization = profile.getOrganizationName();
+            if (organization != null && !organization.isBlank()) {
+                names.put(profile.getUserId(), organization.trim());
+            }
+        });
+        return names;
+    }
+
+    private JobPostResponse toResponse(JobPost job) {
+        return JobPostResponse.from(job, employerName(job.getEmployerId()));
+    }
+
+    private List<JobPostResponse> toResponses(List<JobPost> jobs) {
+        Map<Long, String> names = employerNames(
+            jobs.stream().map(JobPost::getEmployerId).distinct().toList());
+        return jobs.stream()
+            .map(job -> JobPostResponse.from(job, names.get(job.getEmployerId())))
+            .toList();
+    }
+
     private void applyRequest(
             JobPost job, JobPostRequest request) {
 
         job.setTitle(request.title().trim());
         job.setDescription(request.description().trim());
+        job.setRequirements(blankToNull(request.requirements()));
+        job.setBenefits(blankToNull(request.benefits()));
+        job.setVacancies(request.vacancies());
+        job.setApplicationDeadline(request.applicationDeadline());
         job.setIndustry(request.industry().trim());
         job.setLocation(request.location().trim());
         job.setSalaryMin(request.salaryMin());
@@ -259,5 +313,9 @@ public class JobPostService {
         job.setStartTime(request.startTime());
         job.setEndTime(request.endTime());
         job.setEmploymentType(request.employmentType());
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 }

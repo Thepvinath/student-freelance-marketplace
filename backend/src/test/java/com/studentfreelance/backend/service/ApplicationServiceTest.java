@@ -88,6 +88,18 @@ class ApplicationServiceTest {
     }
 
     @Test
+    @DisplayName("TC-U22: Ứng tuyển khi đã quá hạn nộp hồ sơ → 409")
+    void cannotApplyAfterDeadline() {
+        JobPost expired = job(10L, 3L, JobStatus.OPEN);
+        expired.setApplicationDeadline(java.time.LocalDate.now().minusDays(1));
+        when(jobs.findById(10L)).thenReturn(Optional.of(expired));
+
+        assertThatThrownBy(() -> service.apply(10L, 1L, new ApplyJobRequest("Xin chào", null)))
+            .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT));
+        verify(applications, never()).saveAndFlush(any());
+    }
+
+    @Test
     @DisplayName("TC-U06: Ứng tuyển lần hai cùng một tin → 409")
     void cannotApplyTwice() {
         when(jobs.findById(10L)).thenReturn(Optional.of(openJob));
